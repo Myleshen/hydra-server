@@ -186,7 +186,10 @@ export interface BuiltRegistry {
  * call is recorded at cost 0.
  */
 export function buildAiRegistry(
-  ai: Pick<Config["ai"], "provider" | "models"> & { typesafeApiKey?: string | null },
+  ai: Pick<Config["ai"], "provider" | "models"> & {
+    embeddingModel?: string | null;
+    typesafeApiKey?: string | null;
+  },
   mode: HydraMode,
 ): BuiltRegistry {
   const defaults = DEFAULT_MODELS[ai.provider];
@@ -199,7 +202,7 @@ export function buildAiRegistry(
     const provider: AiProvider = isEmbedding ? "openai" : ai.provider;
     const modelId =
       spec.slot === "embedding"
-        ? EMBEDDING_MODEL_ID
+        ? (ai.embeddingModel ?? EMBEDDING_MODEL_ID).trim()
         : (ai.models[spec.slot] ?? defaults[spec.slot]).trim();
     const price = priceFor(modelId);
     if (!price) {

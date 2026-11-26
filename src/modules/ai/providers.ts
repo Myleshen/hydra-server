@@ -2,6 +2,7 @@
  * Builds ai-sdk models whose HTTP goes through deps.fetch (OutboundFetch), so
  * every provider call has a deadline and tests can fake the upstream.
  */
+import { createHash } from "node:crypto";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createTypeSafeAi } from "@ai-sdk/typesafe-ai";
@@ -46,7 +47,7 @@ export function toProviderFetch(fetch: OutboundFetch, timeoutMs: number): Provid
 export interface AiModelFactory {
   /** Throws Unavailable when the provider has no API key. */
   languageModel(entry: ModelEntry): LanguageModel;
-  /** Throws Unavailable when OPENAI_API_KEY is missing. */
+  /** Throws Unavailable when no embedding key is configured. */
   embeddingModel(entry: ModelEntry): EmbeddingModel;
   /** Throws Unavailable when TYPESAFE_AI_API_KEY is missing. */
   decisionModel(entry: ModelEntry): Experimental_DecisionModel;
@@ -55,12 +56,59 @@ export interface AiModelFactory {
 export const AI_NOT_CONFIGURED = "AI is not configured on this server";
 export const EMBEDDINGS_NOT_CONFIGURED = "Embeddings are not configured on this server";
 
+const OPENCODE_GO_HOST = "opencode.ai";
+const OPENCODE_GO_PATH = "/zen/go";
+export const OPENCODE_GO_USER_AGENT = "hydra-server/1.0";
+
+/** True when the OpenAI-compatible endpoint is OpenCode Go's. */
+export function isOpenCodeGoEndpoint(baseURL: string | null): boolean {
+  if (!baseURL) return false;
+  try {
+    const url = new URL(baseURL);
+    return (
+      url.hostname === OPENCODE_GO_HOST &&
+      (url.pathname === OPENCODE_GO_PATH || url.pathname.startsWith(`${OPENCODE_GO_PATH}/`))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The key embeddings use: their own, or the chat key when both target OpenAI.
+ * A custom chat endpoint need not serve embeddings, so its key is never sent
+ * to api.openai.com.
+ */
+export function resolveEmbeddingApiKey(
+  ai: Pick<Config["ai"], "openaiApiKey" | "openaiBaseUrl"> & { embeddingApiKey?: string | null },
+): string | null {
+  return ai.embeddingApiKey ?? (ai.openaiBaseUrl ? null : ai.openaiApiKey);
+}
+
+/**
+ * OpenCode Go asks for a session id and a User-Agent. The body identifies the
+ * conversation, so retries of the same call share a session and reuse works.
+ */
+export function withOpenCodeGoHeaders(fetch: ProviderFetch, baseURL: string | null): ProviderFetch {
+  if (!isOpenCodeGoEndpoint(baseURL)) return fetch;
+  const tagged = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    const headers = new Headers(init?.headers);
+    headers.set("user-agent", OPENCODE_GO_USER_AGENT);
+    headers.set("x-opencode-session", createHash("sha256").update(body).digest("hex"));
+    return fetch(input, { ...init, headers });
+  };
+  return Object.assign(tagged, { preconnect: (): void => {} }) as ProviderFetch;
+}
+
 /**
  * The real providers. Models are cached per feature because each feature has
  * its own request timeout baked into its fetch adapter.
  */
 export function createProviderModelFactory(
   ai: Pick<Config["ai"], "groqApiKey" | "openaiApiKey" | "openaiBaseUrl"> & {
+    embeddingApiKey?: string | null;
+    embeddingBaseUrl?: string | null;
     typesafeApiKey?: string | null;
   },
   fetch: OutboundFetch,
@@ -72,7 +120,10 @@ export function createProviderModelFactory(
     languageModel(entry) {
       const cached = languageCache.get(entry.feature);
       if (cached) return cached;
-      const providerFetch = toProviderFetch(fetch, entry.timeoutMs);
+      const providerFetch = withOpenCodeGoHeaders(
+        toProviderFetch(fetch, entry.timeoutMs),
+        ai.openaiBaseUrl,
+      );
       let model: LanguageModel;
       if (entry.provider === "groq") {
         if (!ai.groqApiKey) throw new Unavailable(AI_NOT_CONFIGURED);
@@ -95,10 +146,13 @@ export function createProviderModelFactory(
     embeddingModel(entry) {
       const cached = embeddingCache.get(entry.feature);
       if (cached) return cached;
-      if (!ai.openaiApiKey) throw new Unavailable(EMBEDDINGS_NOT_CONFIGURED);
-      // v1 always embedded with api.openai.com, ignoring OPENAI_BASE_URL.
+      // A custom chat endpoint (such as OpenCode Go) need not serve embeddings,
+      // so its key is never sent to api.openai.com.
+      const apiKey = resolveEmbeddingApiKey(ai);
+      if (!apiKey) throw new Unavailable(EMBEDDINGS_NOT_CONFIGURED);
       const model = createOpenAI({
-        apiKey: ai.openaiApiKey,
+        apiKey,
+        ...(ai.embeddingBaseUrl ? { baseURL: ai.embeddingBaseUrl } : {}),
         fetch: toProviderFetch(fetch, entry.timeoutMs),
       }).embedding(entry.modelId);
       embeddingCache.set(entry.feature, model);

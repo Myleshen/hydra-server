@@ -930,11 +930,27 @@ describe("POST /api/ai/createEmbedding", () => {
     expect(calls(d)[0]!.cost_usd).toBeCloseTo(0.02, 10);
   });
 
-  test("ignores OPENAI_BASE_URL like v1 (embeddings always go to api.openai.com)", async () => {
-    const d = await setup({ AI_PROVIDER: "openai", OPENAI_BASE_URL: "https://llm.example.com/v1" });
-    d.fetch.on("POST", OPENAI_EMBEDDINGS_URL, openaiEmbedding([1]));
+  test("embeddings can use their own server, and never receive the chat key", async () => {
+    const d = await setup({
+      AI_PROVIDER: "openai",
+      OPENAI_API_KEY: "go-key",
+      OPENAI_BASE_URL: "https://opencode.ai/zen/go/v1",
+      OPENAI_EMBEDDING_API_KEY: "ollama",
+      OPENAI_EMBEDDING_BASE_URL: "http://ollama:11434/v1",
+      OPENAI_EMBEDDING_MODEL: "nomic-embed-text",
+    });
+    d.fetch.on("POST", "http://ollama:11434/v1/embeddings", openaiEmbedding([1]));
     const { app } = aiApp(d);
     expect((await post(app, "/api/ai/createEmbedding", { text: "x" })).status).toBe(200);
+    expect(requestJson(d)["model"]).toBe("nomic-embed-text");
+    expect(d.fetch.calls[0]!.headers.get("authorization")).toBe("Bearer ollama");
+  });
+
+  test("does not reuse a custom chat endpoint's key for embeddings", async () => {
+    const d = await setup({ AI_PROVIDER: "openai", OPENAI_BASE_URL: "https://llm.example.com/v1" });
+    const { app } = aiApp(d);
+    expect((await post(app, "/api/ai/createEmbedding", { text: "x" })).status).toBe(503);
+    expect(d.fetch.calls).toHaveLength(0);
   });
 
   test("503 text when OPENAI_API_KEY is missing", async () => {

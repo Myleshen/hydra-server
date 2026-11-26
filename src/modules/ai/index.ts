@@ -6,7 +6,11 @@ import type { Deps, Module } from "../../types";
 import type { EntitlementService, PostClassifier } from "../contracts";
 import { JevPostClassifier, LlmPostClassifier } from "./classifier";
 import { createAiGateway, type FreeLimit } from "./gateway";
-import { type AiModelFactory, createProviderModelFactory } from "./providers";
+import {
+  type AiModelFactory,
+  createProviderModelFactory,
+  resolveEmbeddingApiKey,
+} from "./providers";
 import { type AiFeature, buildAiRegistry } from "./registry";
 import { registerAiRoutes, totalTimeoutMs } from "./routes";
 import { pruneCalls } from "./usage";
@@ -70,8 +74,8 @@ export function createAiModule(deps: Deps, options: AiModuleOptions): Module {
       { module: "ai" },
     );
   }
-  if (!config.ai.openaiApiKey) {
-    log.warn("OPENAI_API_KEY is not set: /api/ai/createEmbedding returns 503", { module: "ai" });
+  if (!resolveEmbeddingApiKey(config.ai)) {
+    log.warn("No embedding API key is set: /api/ai/createEmbedding returns 503", { module: "ai" });
   }
 
   const models = options.models ?? createProviderModelFactory(config.ai, deps.fetch);

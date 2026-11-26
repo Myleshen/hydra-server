@@ -33,6 +33,13 @@ export interface Config {
     readonly groqApiKey: string | null;
     readonly openaiApiKey: string | null;
     readonly openaiBaseUrl: string | null;
+    /**
+     * Embeddings can use their own OpenAI-compatible server and key, since a
+     * custom chat endpoint (OpenCode Go, a local model) need not serve them.
+     */
+    readonly embeddingApiKey: string | null;
+    readonly embeddingBaseUrl: string | null;
+    readonly embeddingModel: string | null;
     /** When set, filterPosts uses TypeSafe AI's Jev decision model instead of AI_PROVIDER's model. */
     readonly typesafeApiKey: string | null;
     /** Overrides; null means "use the registry default for the provider". */
@@ -110,6 +117,9 @@ const envSchema = z.object({
   GROQ_API_KEY: optionalString,
   OPENAI_API_KEY: optionalString,
   OPENAI_BASE_URL: blank(z.url({ protocol: /^https?$/ })),
+  OPENAI_EMBEDDING_API_KEY: optionalString,
+  OPENAI_EMBEDDING_BASE_URL: blank(z.url({ protocol: /^https?$/ })),
+  OPENAI_EMBEDDING_MODEL: optionalString,
   TYPESAFE_AI_API_KEY: optionalString,
   AI_MODEL_SUMMARY: optionalString,
   AI_MODEL_FILTER: optionalString,
@@ -240,6 +250,9 @@ export function loadConfig(env: Env): Config {
       groqApiKey: e.GROQ_API_KEY ?? null,
       openaiApiKey: e.OPENAI_API_KEY ?? null,
       openaiBaseUrl: e.OPENAI_BASE_URL ?? null,
+      embeddingApiKey: e.OPENAI_EMBEDDING_API_KEY ?? null,
+      embeddingBaseUrl: e.OPENAI_EMBEDDING_BASE_URL ?? null,
+      embeddingModel: e.OPENAI_EMBEDDING_MODEL ?? null,
       typesafeApiKey: e.TYPESAFE_AI_API_KEY ?? null,
       models: {
         summary: e.AI_MODEL_SUMMARY ?? e.OPENAI_SUMMARY_MODEL ?? null,

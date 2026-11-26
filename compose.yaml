@@ -5,7 +5,7 @@
 services:
   hydra-server:
     build:
-      context: https://github.com/dmilin1/hydra-server.git
+      context: https://github.com/Myleshen/hydra-server.git
     ports:
       - "3000:3000"
     volumes:
@@ -20,3 +20,16 @@ services:
     restart: unless-stopped
     # The server drains for up to 25 s on SIGTERM; Docker's default 10 s would cut it short.
     stop_grace_period: 30s
+
+  # Local embeddings for setups whose chat provider does not serve them, such as
+  # OpenCode Go. Start with: docker compose --profile embeddings up -d
+  ollama:
+    image: ollama/ollama:latest
+    profiles:
+      - embeddings
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama-data:
